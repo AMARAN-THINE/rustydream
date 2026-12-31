@@ -1,0 +1,3 @@
+// DM Environment file for test.dme.
+#include "test.dm"
+#include "test.dmm"

@@ -1,0 +1,10 @@
+[package]
+name = "byond-icons"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+
+[dependencies]
+rustc-hash = "2"
+png.workspace = true
+flate2.workspace = true

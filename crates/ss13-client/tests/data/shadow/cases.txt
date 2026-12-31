@@ -1,0 +1,31 @@
+shadow-opaque shadow-opaque.png 255 255 middle 3,0.0,ff0000ff,-32.0,0.0,0.0
+shadow-partial shadow-partial.png 128 255 middle 3,0.0,ff0000ff,-32.0,0.0,0.0
+shadow-translucent shadow-translucent.png 255 255 middle 3,0.0,ff000080,-32.0,0.0,0.0
+shadow-both shadow-both.png 128 255 middle 3,0.0,ff000080,-32.0,0.0,0.0
+shadow-fractional shadow-fractional.png 255 255 middle 3,0.0,ff0000ff,-32.5,0.5,0.0
+shadow-grow shadow-grow.png 255 255 middle 3,0.0,ff0000ff,-32.0,0.0,1.0
+shadow-grow-partial shadow-grow-partial.png 128 255 middle 3,0.0,ff000080,-32.0,0.0,1.0
+shadow-blur shadow-blur.png 255 255 middle 3,4.0,04080faa,-32.0,0.0,0.0
+shadow-tg shadow-tg.png 255 255 middle 3,4.0,04080faa,0.0,-2.0,0.0
+shadow-negative-offset shadow-opaque.png 255 255 middle 3,0.0,ff0000ff,-32.0,0.0,-1.0
+shadow-size0.0001 shadow-size0.0001.png 128 255 middle 3,9.999999747378752e-05,8040c080,3.25,-2.5,0.0
+shadow-size0.001 shadow-size0.0001.png 128 255 middle 3,0.0010000000474974513,8040c080,3.25,-2.5,0.0
+shadow-size0.5 shadow-size0.5.png 128 255 middle 3,0.5,8040c080,3.25,-2.5,0.0
+shadow-size1 shadow-size1.png 128 255 middle 3,1.0,8040c080,3.25,-2.5,0.0
+shadow-size6 shadow-size6.png 128 255 middle 3,6.0,8040c080,3.25,-2.5,0.0
+shadow-size6.25 shadow-size6.25.png 128 255 middle 3,6.25,8040c080,3.25,-2.5,0.0
+shadow-size12 shadow-size12.png 128 255 middle 3,12.0,8040c080,3.25,-2.5,0.0
+shadow-size64 shadow-size64.png 128 255 middle 3,64.0,8040c080,3.25,-2.5,0.0
+shadow-size100 shadow-size64.png 128 255 middle 3,100.0,8040c080,3.25,-2.5,0.0
+shadow-size200 shadow-size64.png 128 255 middle 3,200.0,8040c080,3.25,-2.5,0.0
+shadow-growth0.5 shadow-growth0.5.png 128 255 middle 3,0.5,8040c080,-7.125,3.75,0.5
+shadow-growth4.25 shadow-growth4.25.png 128 255 middle 3,0.5,8040c080,-7.125,3.75,4.25
+shadow-growth33.25 shadow-growth33.25.png 128 255 middle 3,0.5,8040c080,-7.125,3.75,33.25
+shadow-tint00 shadow-tint00.png 255 128 middle 3,1.0,ff80c000,-32.0,0.0,0.0
+shadow-tint01 shadow-tint00.png 255 128 middle 3,1.0,ff80c001,-32.0,0.0,0.0
+shadow-tintfe shadow-tintfe.png 255 128 middle 3,1.0,ff80c0fe,-32.0,0.0,0.0
+shadow-repeat2 shadow-repeat2.png 128 255 middle 3,1.0,8040c080,-8.5,3.25,0.0 3,1.0,8040c080,-8.5,3.25,0.0
+shadow-repeat8 shadow-repeat8.png 128 255 middle 3,0.0,8040c080,2.0,-2.0,0.0 3,0.0,8040c080,2.0,-2.0,0.0 3,0.0,8040c080,2.0,-2.0,0.0 3,0.0,8040c080,2.0,-2.0,0.0 3,0.0,8040c080,2.0,-2.0,0.0 3,0.0,8040c080,2.0,-2.0,0.0 3,0.0,8040c080,2.0,-2.0,0.0 3,0.0,8040c080,2.0,-2.0,0.0
+shadow-chain shadow-chain.png 128 255 middle 1,0.5,00000000,0.0,0.0,0.0 3,1.0,8040c080,-8.5,3.25,1.5 2,1.5,80c02080,0.0,0.0,0.0
+shadow-edge shadow-edge.png 255 255 edge 3,4.0,04080faa,0.0,-2.0,0.0
+shadow-edge-fractional shadow-edge-fractional.png 128 255 edge 3,1.0,8040c080,-0.5,0.25,4.25

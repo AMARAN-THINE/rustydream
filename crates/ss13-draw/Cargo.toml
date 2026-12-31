@@ -1,0 +1,12 @@
+[package]
+name = "ss13-draw"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+description = "Paints the map on the graphics chip. Knows nothing of windows or of the game."
+
+[dependencies]
+ash = { version = "0.38", default-features = false, features = ["std"] }
+bytemuck = "1"
+pollster = "0.4"
+wgpu = { version = "30", default-features = false, features = ["std", "vulkan", "gles", "wgsl"] }

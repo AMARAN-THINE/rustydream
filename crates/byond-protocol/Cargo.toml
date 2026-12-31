@@ -1,0 +1,8 @@
+[package]
+name = "byond-protocol"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+
+[dependencies]
+flate2 = { version = "1", default-features = false, features = ["rust_backend"] }
