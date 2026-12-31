@@ -1,6 +1,6 @@
 # RustyDream
 
-[![CI](https://github.com/AMARAN-THINE/ss13-client/actions/workflows/ci.yml/badge.svg)](https://github.com/AMARAN-THINE/ss13-client/actions/workflows/ci.yml)
+[![CI](https://github.com/AMARAN-THINE/rustydream/actions/workflows/ci.yml/badge.svg)](https://github.com/AMARAN-THINE/rustydream/actions/workflows/ci.yml)
 [![Licence: MIT](https://img.shields.io/badge/licence-MIT-blue.svg)](LICENSE)
 
 A free, native client for **Space Station 13**, written from scratch in Rust. It speaks the network protocol of BYOND 516, so it joins
