@@ -117,6 +117,8 @@ pub struct GameSession {
     /// Every object and mob in view, and the frames that did not fit.
     pub view: crate::view::View,
     pub view_errors: Vec<(u16, crate::view::ViewError, Vec<u8>)>,
+    /// Commands that came to nothing after the server was asked what a word means: lines for the player.
+    pub refusals: Vec<String>,
     /// Verb definitions by number (0x11).
     pub verbs: std::collections::HashMap<u32, VerbDef>,
     /// Verb numbers on our client (its 0x26 datum) and on each mob datum.
@@ -148,6 +150,22 @@ pub struct GameSession {
     /// Commands that wait for the server to say what a word means, in the order asked: the verb, on what, the arguments
     /// so far and the rest of the line.
     asked: std::collections::VecDeque<(VerbDef, command::Ref, Vec<command::Arg>, String)>,
+}
+
+/// Whether an s2c 0x00 payload answers the resource file in flight, or is a
+/// session-level frame that must reach the window instead.
+///
+/// 0x00 is overloaded (PROTOCOL.md "Session end: s2c 0x00"). The only file
+/// answer we have is the "no such file" reject `0200` — a request for a file
+/// the server does not have (the native per-file query in rsc.rs gets the
+/// same shape). Everything else is session-level: the captured kick `0100`
+/// (re/kickworld, re/kickmidworld), the keepalive ack `0000` (official-client
+/// parity check), a version wall, a closing server. Consuming one of those as
+/// a file answer would hide a kick from the window — the bug captured on
+/// 2027-01-01 (re/kickmidworld: `file 0x0: NO DATA` answered the kick `0100`
+/// while a request was pending, and no session-end event ever surfaced).
+pub fn zero_frame_is_file_answer(payload: &[u8]) -> bool {
+    payload == [0x02, 0x00]
 }
 
 impl GameSession {
@@ -190,6 +208,7 @@ impl GameSession {
             grid: Default::default(),
             view: Default::default(),
             view_errors: Vec::new(),
+            refusals: Vec::new(),
             verbs: Default::default(),
             client_datum: None,
             datum_verbs: Default::default(),
@@ -287,10 +306,29 @@ impl GameSession {
         }
     }
 
-    /// 0x9f: a file is announced (we accept it), or here it is. 0x00: there is no such file.
+    /// 0x9f: a file is announced (we accept it), or here it is. 0x00: there is no such file —
+    /// but only `0200` is (see [`zero_frame_is_file_answer`]): a session frame that arrives
+    /// while a request is pending must reach the window, not be eaten as a file answer.
     fn file_frame(&mut self, m: &handshake::Received) -> Option<Event> {
         let id = self.file?;
         let data = if m.type_ == 0 {
+            // 0x00 is overloaded (PROTOCOL.md "Session end: s2c 0x00"). Only the
+            // "no such file" reject `0200` answers the file in flight; anything
+            // else — the captured kick `0100`, a keepalive ack `0000`, a version
+            // wall, a closing server — is session-level. Captured 2027-01-01
+            // (re/kickmidworld, tool `--example kickmidfile`, DD 516.1694 :52361):
+            // with a request pending, DD sent `0000 0100` and the driver consumed
+            // it as "no such file" (`file 0x0: NO DATA`, no session-end event) —
+            // the window never saw the kick and would auto-rejoin the server
+            // that had just kicked it. Return None so classify surfaces it as
+            // Event::Unknown: play.rs's session-end handling (kick banner, no
+            // auto-rejoin for reason 1) is then the same path a kick with no
+            // file in flight takes — the one proved by re/kickworld. The pending
+            // ask is left alone: the session is closing; were it not, the file's
+            // own answer would still complete it.
+            if !zero_frame_is_file_answer(&m.payload) {
+                return None;
+            }
             None
         } else if m.payload.get(8) == Some(&0) {
             self.file_parts.clear();
@@ -429,9 +467,14 @@ impl GameSession {
     /// The server's answer to that: `[kind u8][number u32]`, nothing (kind 0) if the word is not in the list.
     fn answered(&mut self, p: &[u8]) {
         let (Some((v, src, mut args, rest)), Some(&[kind, a, b, c, d])) = (self.asked.pop_front(), p.first_chunk()) else { return };
-        if kind != 0 {
-            args.push(command::Arg::Ref(command::Ref::Named(kind, u32::from_le_bytes([a, b, c, d]))));
-            let _ = self.go_on(v, src, args, &rest);
+        if kind == 0 {
+            self.refusals.push(format!("{}: nothing has that name", v.name));
+            return;
+        }
+        args.push(command::Arg::Ref(command::Ref::Named(kind, u32::from_le_bytes([a, b, c, d]))));
+        let name = v.name.clone();
+        if let Err(e) = self.go_on(v, src, args, &rest) {
+            self.refusals.push(format!("{name}: {e}"));
         }
     }
 
@@ -565,6 +608,13 @@ impl GameSession {
         }
     }
 
+    /// The resource file ask now in flight, if any. The live test for the
+    /// kick-during-a-fetch fix uses it to prove the session frame arrived
+    /// mid-download (the driver leaves the ask pending when it surfaces one).
+    pub fn file_in_flight(&self) -> Option<u32> {
+        self.file
+    }
+
     /// Drain raw frames until `quiet_ms` of silence (cap: frame count).
     ///
     /// Stops early once the session is [`closed`](ByondSession::closed) and
@@ -599,5 +649,36 @@ impl GameSession {
     pub fn send_raw(&mut self, ty: u16, payload: &[u8]) -> Result<(), ConnectError> {
         self.note(&format!("# sent {ty:02x}"), payload);
         self.sess.send(ty, payload)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The 0x00 payloads that must NOT be eaten as a file answer, from bytes
+    /// really captured off the wire (PROTOCOL.md "Session end: s2c 0x00"):
+    /// - `0100` the kick: re/kickworld's KICK verb (`raw 0000 0100`, kickcap)
+    ///   and re/kickmidworld's KICKLATER while a file request was pending
+    ///   (`00 0100`, the last frame of kickmidfile.raw, 2027-01-01).
+    /// - `0000` the keepalive ack (official-client parity check).
+    /// - `0200` is the only file answer ("no such file") — tested below.
+    #[test]
+    fn session_frames_are_not_file_answers() {
+        assert!(!zero_frame_is_file_answer(&[0x01, 0x00]), "the captured kick");
+        assert!(!zero_frame_is_file_answer(&[0x00, 0x00]), "the keepalive ack");
+        assert!(!zero_frame_is_file_answer(&[]), "empty: no reason, never guessed");
+        assert!(!zero_frame_is_file_answer(&[0x01]), "short: no reason, never guessed");
+        // A version wall carries the reason plus a u32 (fugue's layout hint):
+        // still a session frame, still not a file answer.
+        assert!(!zero_frame_is_file_answer(&[0x05, 0x00, 0xea, 0x01, 0x00, 0x00]));
+    }
+
+    /// The one captured file answer: `0200`, "no such file" (rsc.rs: the
+    /// native per-file query gets a type-0 `0200` reject; PROTOCOL.md: "or
+    /// 0x00 `0200` if there is no such file"). It still answers the ask.
+    #[test]
+    fn no_such_file_is_a_file_answer() {
+        assert!(zero_frame_is_file_answer(&[0x02, 0x00]));
     }
 }

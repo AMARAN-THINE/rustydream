@@ -98,6 +98,41 @@ Gates: version must be >489 and ≤ cap@[0x7f4b10]; subversion ≤ 0x204.
 `version > 0x1ff` triggers path 0x3ef110: lookup object for WORD[conn+0x55c],
 stores version at [obj+0x10], sets WORD[obj+0x34]=1 (0x3eef9c).
 
+**Empirical version gate — the version wall (CAPTURED 2026-12-31, DD 516.1694):**
+a hello whose `version` is below the world's minimum is refused with a **type-0,
+len-7 frame**, ciphered under the key0 of the *declared* version, plaintext
+
+```
++0   u16le reason          ; 5 observed (fugue lists 4/5 together; 4 NOT observed)
++2   u32le requiredVersion ; the world's minimum BYOND version
+```
+
+then DD closes TCP. Sweeping the hello's `version` one value at a time (everything
+else the normal native flow; tool `byond-protocol --example verwall PORT [VER SUB
+BUILD]`, examples/verwall.rs; live regression `tests/live_versionwall.rs`):
+
+| world | requiredVersion | plaintext | ≤ rejected | ≥ joins |
+|---|---|---|---|---|
+| testworld (test.dmb) | 490 (0x1ea) | `05 00 ea 01 00 00` | 488, 489 | 490… |
+| re/walkworld (diff.dmb) | 514 (0x202) | `05 00 02 02 00 00` | 489…513 | 514… |
+
+So **requiredVersion is the world's minimum BYOND version, not a constant of the DD
+binary** — two worlds, two values; in each the lowest version that joins equals the
+requiredVersion (the payload's own number proves the parse). testworld enforces the
+generic >489 floor from the gate note above (490); walkworld's diff.dmb carries a
+higher world minimum (514), so it also refuses 490–513 that testworld accepts.
+testworld's bytes are exactly the example in fugue's dec_s2c_0000_session_end.cpp
+(`05 00 | ea 01 00 00`), so that example is a real capture, not synthetic.
+
+The raw wire differs run to run and version to version (`3f ae b0 f3 c3 c3 09`,
+`ea b4 b6 f4 43 43 09`, `45 57 59 5d 5e 5e 09`, `4c ff 01 87 68 68 09`) yet every one
+decrypts, checksum-verified, under its own declared version's key0 to that world's
+plaintext — so it is genuinely key0-ciphered, not plaintext. This is the handshake-time
+form of session-end reason 5 (see "Session end: s2c 0x00"); reason 4 is unobserved
+(a synthetic parser case only), and 6, 9, 0x0b, ≥ 0x0c remain unobserved. The client's
+parse/name is version-agnostic (it reads requiredVersion from the payload), so it is
+correct for any world.
+
 **Response (encrypted with key0 — see "Wire cipher" below):**
 
 Payload built at 0x3ef00a..0x3ef0b0 on the msg object:
@@ -1818,23 +1853,96 @@ Reason values, proven and hinted separately:
   session-end reason we have observed.
 - `0200` — the RSC "no such file" answer (above). Only meaningful during a fetch;
   outside one it must not be read as a session end.
-- Anything else — HINT ONLY, NOT OBSERVED: fugue's dec_s2c_0000_session_end.cpp
-  lists 4/5 "version %u is required" (a requiredVersion u32 follows when the payload
-  is ≥ 6 bytes; its example is `05 00 | ea 01 00 00`), 6 reset, 9 virtual disconnect,
-  0x0b lock, ≥ 0x0c "server closing connection". We have captured NONE of these from
-  DD, so their meaning is unproven here; the client shows an unproven reason as a
-  number and never guesses its text.
+- `0500` — **the version wall, reason 5 CAPTURED 2026-12-31** — in its handshake
+  form, not mid-session: a hello below the world's minimum BYOND version is answered
+  with a type-0 len-7 frame, ciphered under the *declared* version's key0, plaintext
+  `[reason u16le 5][requiredVersion u32le]`, then DD closes TCP. **requiredVersion is
+  the world's minimum, not a constant:** testworld (test.dmb) → 490, `05 00 ea 01 00
+  00`; re/walkworld (diff.dmb) → 514, `05 00 02 02 00 00`. Full sweep, threshold and
+  cipher proof in "Handshake" above (gate note, 2026-12-31). testworld's bytes are
+  exactly fugue's documented example `05 00 | ea 01 00 00` (reason 5, version 490),
+  so that example is a real capture, not synthetic. Still NOT observed: a MID-SESSION
+  s2c 0x00 carrying reason 4/5 (the wall arriving during a live session rather than at
+  connect), and reason 4 at all. The client names both forms from the same layout
+  (`byond_protocol::handshake::version_wall` parses either; `link::session_end_message`
+  turns a mid-session 0x00 into the same sentence).
+- `0600` — **refused account/key, CAPTURED 2026-12-31.** A made-up account login
+  (`byond-protocol --example account PORT` — the voucher's hub address is a port where
+  nobody listens, so no BYOND hub is contacted and the server cannot verify the key) is
+  answered with exactly s2c 0x00 `06 00`, then DD closes TCP. Re-captured from a real DD
+  on every run by `byond-protocol`'s test `live_refusal.rs` (port 51999, testworld).
+  The BYOND 516 client's own string for reason 6 (byondcore.dll 0x3a9cb0): "Your key is
+  corrupt. To restore it, you must try again while connected to the Internet." The client
+  shows: "Your BYOND key is not valid — the server refused this login (reason 6)."
+- The rest — NOT captured on the wire, but NAMED by BYOND's own client. The BYOND
+  516.1694 Windows client holds one string per session-end reason, in reason order
+  (byondcore.dll file offsets 0x3a9af2..0x3a9f9c, extracted from
+  516.1694_byond_windows_CLIENT.zip); fugue's model/world.cpp `sessionEndText`
+  (lines 117–136) is the same table. WARNING: fugue's *decoder* comments in
+  dec_s2c_0000_session_end.cpp disagree with both of those for 6/9/0x0b ("reset",
+  "virtual disconnect", "lock"); the binary strings win — they are BYOND's own words,
+  and our `06 00` capture matches reason 6's.
+
+  | reason | BYOND 516 client's string (byondcore.dll offset) | observed by us? | what our client shows |
+  |--------|--------------------------------------------------|-----------------|------------------------|
+  | 0 | "Connection closed." (0x3a9af2) | yes — `00 00` keepalive ack | nothing (not a session end) |
+  | 1 | "Connection died." (0x3a9b08) | yes — `01 00` kick | "Kicked from server (reason 1)" |
+  | 2 | "Dream Daemon killing connection." (0x3a9b1c) | yes — `02 00` RSC "no such file" | nothing outside a fetch |
+  | 3 | "Another connection has been made using your login key…" (0x3a9b40) | no | number |
+  | 4 | "Dream Daemon is too far out of date…" (0x3a9ba0) | version-wall layout proven, reason 4 itself synthetic | "This server requires BYOND version N or newer." |
+  | 5 | "Dream Seeker is too far out of date…" (0x3a9c28) | yes — `05 00 …` version wall, handshake form | same sentence as 4 |
+  | 6 | "Your key is corrupt…" (0x3a9cb0) | **yes — `06 00` refused login** | "Your BYOND key is not valid — the server refused this login (reason 6)." |
+  | 7 | "Your key has expired…" (0x3a9d10) | no | number |
+  | 8 | "Connection timed out." (0x3a9d68) | no — see the note below | number |
+  | 9 | "Failed to get a security certificate from BYOND Central…" (0x3a9d80) | no | "The server could not get a security certificate from BYOND Central (reason 9) — your account password may have changed, or the host has a problem." |
+  | 0x0a | "Access denied." (0x3a9ed8) | no | number |
+  | 0x0b | "Dream Daemon killing connection due to network read error." (0x3a9ee8) | no | "The server ended the session after a network read error (reason 11)." |
+  | ≥ 0x0c | "Server closing connection." (0x3a9f80) | no | number ("Server ended the session (reason N)") |
+
+  Reasons 9 and 0x0b are named from the client binary's own strings, not from a
+  capture; the reason number rides along in each sentence, so if one ever arrives
+  a player can still report the exact code. Reason 8 note: fugue's net/session.cpp
+  says DD probes idle (~10 min) connections and ends them with reason 8 ~5 min later
+  unless a ProbeEcho comes back — our client's Pinger probes every 3 s (c2s 0x8f,
+  echoed by s2c 0x90), so we should never see it; untested, hence a number.
 
 Client behaviour (play.rs, proved by `sh re/kickworld/kick_check.sh`): a 0x00 with a
 reason ≥ 1 that is not 2, arriving with no file in flight, is read from the same poll
 batch as the TCP close — BEFORE the close is acted on, not through the event queue
-(which is drained a poll later and would say "connection lost" first). Reason 1 →
-red banner "Kicked from server (reason 1)", a chat-log line, red status bar, and NO
-auto-rejoin: a kicked player is not put back in on our own, "Retry now" is theirs to
-press (pressing it rejoins — proved). Any other reason → a "[server ended the session
-(reason N)]" chat line, then the usual "connection lost — reconnecting" path, because
-a server that restarts should be found again. The 0x00-during-fetch path (file acks)
-is untouched.
+(which is drained a poll later and would say "connection lost" first). The reason is
+turned into ONE sentence by `link::session_end_message` (link.rs): reason 1 → "Kicked
+from server (reason 1)"; reason 4/5 → "This server requires BYOND version N or newer."
+(or "...a newer BYOND version (reason N)." when the payload carries no requiredVersion);
+reason 6 → "Your BYOND key is not valid — the server refused this login (reason 6)."
+(captured `06 00`, see above); reason 9 → "The server could not get a security
+certificate from BYOND Central (reason 9) — your account password may have changed, or
+the host has a problem."; reason 0x0b → "The server ended the session after a network
+read error (reason 11)." — 9 and 0x0b carry the BYOND 516 client binary's own words
+for them (table above), not a capture, and keep their number in the sentence; any
+other number → "Server ended the session (reason N)", shown as a number, never
+guessed. Unit tests on the captured bytes: ss13-client
+`link::tests::session_end_message_names_the_refused_key_and_the_read_error`; live
+re-capture of `06 00`: byond-protocol `tests/live_refusal.rs`. On the following TCP
+close the window logs "{sentence}. Close this window and
+start the game again to rejoin." and does NOT auto-rejoin — for EVERY session-end
+reason, not just 1: a session the server ended is not put back in on our own. Reasons 0
+(keepalive) and 2 (RSC "no such file") set nothing, so a genuine connection loss still
+takes the "connection lost — joining again" path. The 0x00-during-fetch path (file
+acks) is untouched.
+
+The HANDSHAKE form of the version wall (a too-old hello, see "Handshake" above) is a
+connect-time failure, not a mid-session 0x00: `connect_with_hello` decrypts the
+key0-ciphered type-0 rejection, `handshake::version_wall` parses it, and the connect
+returns `ConnectError::VersionRequired { reason, version }` — Display "server requires
+BYOND version {version} (reason {reason})". NOTE (honest caveat): `--play` connects
+BEFORE it opens the GTK window (play.rs:55-67), so a connect-time version wall is
+printed to stderr ("play: no server on {label}: connect: server requires BYOND version
+514 (reason 5)") and the process exits — the player does NOT see an in-window banner.
+Making it in-window would mean opening the window before connecting, a larger UX change
+left for a later round. It also cannot be provoked through the normal `--play` flow on
+this box: the client always declares 516 and no local DD requires > 516, so the
+detection is proven only by the `verwall` tool's custom-version hellos (examples/
+verwall.rs) and unit tests on the captured bytes.
 
 ## World restart: s2c 0x1e — captured (2027-01-01, re/rebootworld)
 
@@ -1873,7 +1981,7 @@ Hub (hub.byond.com:6001), plain frames `[type u16 BE][len u16 BE][body]`. It gre
 - Certificate: 0xdb, 0xee, 0x42 (our answer), 0x1c `[number u32] digits\0`, 0xa3; answer 0x43 `[code u8] hex\0`.
 Server: c2s 0x1a is `00 00 proof 00 [number u32][17 bytes of the computer's block] 16 00*5`. A server on the hub then sends 0x1c; we answer c2s 0x36 `00 [hex from the hub, u32 LE]`; it accepts with s2c 0x36.
 From then on both ciphers use key + rekey(digits, key), and what we wanted to send in between goes out after it. The hello's answer, byte 9: the server wants the number (else 0).
-A refused account gets s2c 0x00 `06 00` and the end of the connection.
+A refused account gets s2c 0x00 `06 00` and the end of the connection (reason 6 — "Session end" table above; re-captured from a real DD on every run by `byond-protocol`'s `tests/live_refusal.rs`).
 
 ## Long verb numbers (2026-12-31, goon1 and a test world)
 

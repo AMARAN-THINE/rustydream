@@ -239,7 +239,7 @@ pub fn markup(html: &str) -> String {
     let mut out = String::new();
     for run in read(html).chunk_by(|a, b| a.1 == b.1) {
         let s = run[0].1;
-        let text = gtk4::glib::markup_escape_text(&run.iter().map(|c| c.0).collect::<String>()).to_string();
+        let text = run.iter().map(|c| c.0).collect::<String>().replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;").replace('"', "&quot;");
         let mut span = String::new();
         if s.color != PLAIN.color {
             // Meant for white paper: dark ones are made lighter for our dark one.

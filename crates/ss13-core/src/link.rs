@@ -161,23 +161,74 @@ pub fn session_end_reason(payload: &[u8]) -> Option<u16> {
     payload.get(..2).map(|b| u16::from_le_bytes([b[0], b[1]]))
 }
 
-/// The reasons that end a session. 0 is the harmless keepalive ack (`00 00`,
-/// seen in the official-client flow — PROTOCOL.md "Official-client parity
-/// check"); 2 is the RSC "no such file" answer (`02 00`, PROTOCOL.md), which
-/// only means something during a fetch and must never read as a kick. Every
-/// other reason ≥ 1 ends the session; 1 is the captured kick (the server
-/// deleted this client).
-pub fn ends_session(payload: &[u8]) -> Option<u16> {
-    session_end_reason(payload).filter(|r| *r != 0 && *r != 2)
+/// What the player reads when a session-end payload arrives, as one clear
+/// sentence. `None` when the payload does not end the session — a keepalive ack
+/// `00 00` or an RSC "no such file" `02 00` — so the caller's reconnect logic is
+/// untouched. The version wall (reason 4/5, captured 2026-12-31) names the BYOND
+/// version the server needs; reason 1 is the captured kick; reason 6 is the
+/// refused-key sentence its captured `06 00` proves; 9 and 0x0b carry the BYOND
+/// 516 client's own words for them (`named_reason_text`); any other number is
+/// shown as a number, never guessed.
+pub fn session_end_message(payload: &[u8]) -> Option<String> {
+    let reason = session_end_reason(payload)?;
+    if reason == 0 || reason == 2 {
+        return None;
+    }
+    Some(session_end_text(payload, reason))
 }
 
-/// What the player reads after the server ends the session. Only reason 1 is
-/// proven (the re/kickworld capture above: a DM `del(client)` kick); other
-/// numbers are shown as numbers — their meaning is not ours to guess.
-pub fn kick_text(reason: u16) -> String {
+/// The sentence for a session-end reason. Reason 4/5 is the version wall
+/// (`[reason u16][requiredVersion u32]`, PROTOCOL.md "Version wall"): it names
+/// the required version when the payload carries one, and says "a newer version"
+/// when it does not — both are proven (fugue annotates 4/5 as version-required,
+/// and the 2026-12-31 capture confirmed reason 5 / version 514).
+fn session_end_text(payload: &[u8], reason: u16) -> String {
+    if matches!(reason, 4 | 5) {
+        if let Some((_, version)) = byond_protocol::handshake::version_wall(payload) {
+            return format!("This server requires BYOND version {version} or newer.");
+        }
+        return format!("This server requires a newer BYOND version (reason {reason}).");
+    }
+    if let Some(t) = named_reason_text(reason) {
+        return t;
+    }
     match reason {
         1 => "Kicked from server (reason 1)".to_string(),
         n => format!("Server ended the session (reason {n})"),
+    }
+}
+
+/// The sentence for a session-end reason whose meaning is established, or
+/// `None` for a reason we have no evidence for (those stay a number — the
+/// meaning is not ours to guess). Every sentence keeps its reason number in
+/// it, so a player can always report the exact code.
+///
+/// The words come from the BYOND 516.1694 Windows client's own reason strings
+/// (byondcore.dll, file offsets 0x3a9af2..0x3a9f9c, one string per reason in
+/// order; extracted from 516.1694_byond_windows_CLIENT.zip), the same table as
+/// fugue's model/world.cpp `sessionEndText`. Note that fugue's *decoder*
+/// comments in dec_s2c_0000_session_end.cpp disagree with both of those for 6/9/
+/// 0x0b ("reset", "virtual disconnect", "lock"); the binary strings win.
+///
+/// - 6 — also captured on the wire: a refused account login gets s2c 0x00
+///   `06 00` and then the server closes TCP (`byond-protocol --example account`
+///   against DreamDaemon 516.1694, measured 2026-12-31; re-captured on every
+///   run by byond-protocol's tests/live_refusal.rs). BYOND's own string for 6 is
+///   "Your key is corrupt. To restore it, you must try again while connected to
+///   the Internet." (0x3a9cb0) — a refused key, which is what our capture shows.
+/// - 9 — "Failed to get a security certificate from BYOND Central…" (0x3a9d80):
+///   the host could not verify the account with BYOND Central.
+/// - 0x0b (11) — "Dream Daemon killing connection due to network read error."
+///   (0x3a9ee8): the server dropped us on a socket error, not on purpose.
+///
+/// 9 and 0x0b are NOT captured from a DD — they are the client's own words for
+/// the number, and the number rides along in the sentence.
+fn named_reason_text(reason: u16) -> Option<String> {
+    match reason {
+        6 => Some("Your BYOND key is not valid — the server refused this login (reason 6).".to_string()),
+        9 => Some("The server could not get a security certificate from BYOND Central (reason 9) — your account password may have changed, or the host has a problem.".to_string()),
+        11 => Some("The server ended the session after a network read error (reason 11).".to_string()),
+        _ => None,
     }
 }
 
@@ -263,27 +314,87 @@ mod tests {
         // `01 00`, then the server closed TCP (kickcap: "session closed by
         // server", closed=true). Reason 1 = the server deleted this client.
         assert_eq!(session_end_reason(&[0x01, 0x00]), Some(1));
-        assert_eq!(ends_session(&[0x01, 0x00]), Some(1));
         // The keepalive ack from the official-client parity capture (PROTOCOL.md
         // "Official-client parity check": "then 0x00 `[00 00]` keepalive acks"):
         // harmless, never a kick.
         assert_eq!(session_end_reason(&[0x00, 0x00]), Some(0));
-        assert_eq!(ends_session(&[0x00, 0x00]), None);
-        // The RSC "no such file" answer (PROTOCOL.md: "or 0x00 `0200` if there
-        // is no such file"): only means something during a fetch, where the driver
-        // answers it with Event::File — it must never read as a session end here.
-        assert_eq!(ends_session(&[0x02, 0x00]), None);
         // A payload too short to hold a reason: ignored, never guessed.
         assert_eq!(session_end_reason(&[]), None);
         assert_eq!(session_end_reason(&[0x01]), None);
-        assert_eq!(ends_session(&[0x01]), None);
     }
 
     #[test]
-    fn kick_text_names_only_the_proven_reason() {
-        // Reason 1 is the captured kick; every other number is shown as a number.
-        assert_eq!(kick_text(1), "Kicked from server (reason 1)");
-        assert_eq!(kick_text(9), "Server ended the session (reason 9)");
+    fn session_end_message_names_the_version_wall() {
+        // Captured 2026-12-31 against DD 516.1694 (tool `byond-protocol --example
+        // verwall`). The requiredVersion is each world's minimum BYOND version, not
+        // a constant of the binary: re/walkworld (diff.dmb) rejects a hello < 514
+        // with `05 00 02 02 00 00` (reason 5, required 514), and testworld
+        // (test.dmb) rejects a hello < 490 with `05 00 ea 01 00 00` (reason 5,
+        // required 490 — exactly fugue's documented example). Each names the
+        // version its own payload carries; the sentence is version-agnostic.
+        assert_eq!(
+            session_end_message(&[0x05, 0x00, 0x02, 0x02, 0x00, 0x00]),
+            Some("This server requires BYOND version 514 or newer.".to_string())
+        );
+        assert_eq!(
+            session_end_message(&[0x05, 0x00, 0xea, 0x01, 0x00, 0x00]),
+            Some("This server requires BYOND version 490 or newer.".to_string())
+        );
+        // Reason 4 is the same shape but is NOT observed live — a synthetic parser
+        // case (fugue annotates 4/5 together).
+        assert_eq!(
+            session_end_message(&[0x04, 0x00, 0xea, 0x01, 0x00, 0x00]),
+            Some("This server requires BYOND version 490 or newer.".to_string())
+        );
+        // The captured kick still reads as a kick (re/kickworld `01 00`).
+        assert_eq!(
+            session_end_message(&[0x01, 0x00]),
+            Some("Kicked from server (reason 1)".to_string())
+        );
+        // A keepalive ack and an RSC "no such file" do not end the session.
+        assert_eq!(session_end_message(&[0x00, 0x00]), None);
+        assert_eq!(session_end_message(&[0x02, 0x00]), None);
+        // Too short to carry a reason: never guessed.
+        assert_eq!(session_end_message(&[]), None);
+        assert_eq!(session_end_message(&[0x01]), None);
+    }
+
+    #[test]
+    fn session_end_message_names_the_refused_key_and_the_read_error() {
+        // Reason 6 — captured bytes. A made-up account login
+        // (`byond-protocol --example account`) against DreamDaemon 516.1694,
+        // measured 2026-12-31, was answered with s2c 0x00 `06 00` and then the
+        // server closed TCP; byond-protocol's tests/live_refusal.rs re-captures
+        // those bytes from a real DD on every run. The words follow the BYOND 516
+        // client's own string for 6 ("Your key is corrupt…", byondcore.dll
+        // 0x3a9cb0): a refused key/login, not a bare number.
+        assert_eq!(
+            session_end_message(&[0x06, 0x00]),
+            Some("Your BYOND key is not valid — the server refused this login (reason 6).".to_string())
+        );
+        // Reasons 9 and 0x0b (11) — NOT captured from a DD. The words are the
+        // BYOND 516 client binary's own strings for those reasons (byondcore.dll
+        // 0x3a9d80 "Failed to get a security certificate from BYOND Central…",
+        // 0x3a9ee8 "Dream Daemon killing connection due to network read error."),
+        // the same table as fugue's model/world.cpp. The number rides along in
+        // each sentence so a player can report the exact reason if one arrives.
+        assert_eq!(
+            session_end_message(&[0x09, 0x00]),
+            Some("The server could not get a security certificate from BYOND Central (reason 9) — your account password may have changed, or the host has a problem.".to_string())
+        );
+        assert_eq!(
+            session_end_message(&[0x0b, 0x00]),
+            Some("The server ended the session after a network read error (reason 11).".to_string())
+        );
+        // A reason we have not established still reads as a number — never
+        // guessed. (The client binary holds a generic "Server closing
+        // connection." string for ≥ 0x0c at 0x3a9f80, but we have observed none
+        // of those on the wire, so our own numbered format stands until one is
+        // captured.)
+        assert_eq!(
+            session_end_message(&[0x0d, 0x00]),
+            Some("Server ended the session (reason 13)".to_string())
+        );
     }
 
     #[test]

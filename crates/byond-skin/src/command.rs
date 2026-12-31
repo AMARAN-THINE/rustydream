@@ -184,6 +184,11 @@ impl<'a> Lexer<'a> {
                 continue;
             }
             let (key, negated) = key.strip_suffix('!').map_or((key, false), |k| (k, true));
+            // The semicolon key: Goonstation joins its keys with `;` as they are (keymap.dm:45), `a.name=;;b.name=O`.
+            let names_key = self.server && key.rsplit('.').next().is_some_and(|k| k.eq_ignore_ascii_case("name"));
+            if names_key && (self.s == ";" || self.s.starts_with(";;")) {
+                return Some((Param { key: key.to_string(), value: self.take(1).to_string() }, negated));
+            }
             return Some((Param { key: key.to_string(), value: self.value(branch) }, negated));
         }
     }
@@ -334,5 +339,20 @@ fn format(v: &str, kind: Kind, ty: &str) -> String {
             (Kind::Pair, _, Some((x, y))) => format!("{x} {y}"),
             _ => quoted(v),
         },
+    }
+}
+
+#[cfg(test)]
+mod semicolon {
+    use super::*;
+
+    #[test]
+    fn a_macro_can_be_the_semicolon_key() {
+        let got = |s: &str| parse_params(s).into_iter().map(|p| (p.key, p.value)).collect::<Vec<_>>();
+        let pair = |k: &str, v: &str| (k.to_string(), v.to_string());
+        assert_eq!(got("m.say.name=T;m.radiosay.name=;;m.ooc.name=O"), [pair("m.say.name", "T"), pair("m.radiosay.name", ";"), pair("m.ooc.name", "O")]);
+        assert_eq!(got("m.radiosay.name=;"), [pair("m.radiosay.name", ";")]);
+        // Other empty values stay empty.
+        assert_eq!(got("w.text=;;w.size=1x1"), [pair("w.text", ""), pair("w.size", "1x1")]);
     }
 }

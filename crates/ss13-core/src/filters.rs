@@ -353,6 +353,7 @@ impl PlaneShadow {
 fn weigh(to: &mut [u16], src: &[u16], at: usize, step: usize, weights: &[i16]) {
     let reach = (weights.len() - 1) * step;
     assert!(at >= reach && at + to.len() + reach <= src.len());
+    #[cfg_attr(not(target_arch = "x86_64"), allow(unused_mut))]
     let mut done = 0;
     #[cfg(target_arch = "x86_64")]
     {

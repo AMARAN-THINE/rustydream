@@ -5,15 +5,13 @@ edition = "2021"
 license = "MIT"
 
 [dependencies]
-ab_glyph_rasterizer = "0.1"
 byond-icons = { path = "../byond-icons" }
 byond-map.workspace = true
 byond-dm.workspace = true
 byond-protocol.workspace = true
 byond-skin.workspace = true
+ss13-core = { path = "../ss13-core" }
 ss13-draw = { path = "../ss13-draw" }
 gtk4 = { version = "0.9", features = ["v4_14"] }
 png.workspace = true
-rustc-hash = "1.1"
-ttf-parser = "0.25"
 webkit6 = "0.4"

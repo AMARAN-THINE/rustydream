@@ -758,25 +758,17 @@ fn build_map_ui(main_loop: &gtk4::glib::MainLoop, dmm: &PathBuf, icons_root: &st
 // ---------------------------------------------------------------------------
 
 mod account;
-mod affine;
 mod browser;
 mod interface;
-mod filters;
-mod glide;
-mod link;
-mod live;
-mod maptext;
 mod mapview;
+mod outside;
 mod play;
 mod prompt;
-mod reverb;
-mod screen_loc;
-mod sight;
-mod sound;
 mod statpanel;
 mod menubar;
 mod talk;
 mod tilemenu;
+use ss13_core::{dmi_dir, live, maptext, sound, write_png};
 use live::{render_live, LiveModel};
 use std::net::SocketAddr;
 
@@ -1013,30 +1005,6 @@ fn handle_ui_frame(
         }
         other => log_line(log, &format!("[ui] {}\n", ui_summary(&other))),
     }
-}
-
-/// The place of BYOND direction `raw` (north 1, south 2, east 4, west 8) in an icon with `dirs`
-/// directions. Icons lie south, north, east, west, southeast, southwest, northeast, northwest.
-fn dmi_dir(raw: u8, dirs: u32) -> u32 {
-    match (raw & 15, dirs) {
-        (1, 4 | 8) => 1,
-        (4, 4 | 8) => 2,
-        (8, 4 | 8) => 3,
-        (6, 8) => 4,
-        (10, 8) => 5,
-        (5, 8) => 6,
-        (9, 8) => 7,
-        // Icons with four show the side.
-        (5 | 6, 4) => 2,
-        (9 | 10, 4) => 3,
-        _ => 0,
-    }
-}
-
-/// Pick the icon state for a datum: exact name, else the first state.
-fn pick_state<'a>(icon: &'a Icon, name: &str) -> Option<&'a byond_icons::State> {
-    // As BYOND: a state that is not there falls back to the unnamed one, else nothing is drawn.
-    icon.state(name).or_else(|| icon.state(""))
 }
 
 /// Draw the last state of a session saved with `--record`.
@@ -1328,20 +1296,6 @@ fn live_mode(args: &[String]) {
         write_png(&path, &buf, w, h);
         println!("wrote {path} ({w}x{h}, {drawn} sprites)");
     }
-}
-
-fn write_png(path: &str, pixels: &[u8], w: u32, h: u32) {
-    if w == 0 || h == 0 {
-        eprintln!("nothing to render");
-        return;
-    }
-    let file = std::fs::File::create(path).expect("create png");
-    let mut encoder = png::Encoder::new(std::io::BufWriter::new(file), w, h);
-    encoder.set_color(png::ColorType::Rgba);
-    encoder.set_depth(png::BitDepth::Eight);
-    let mut writer = encoder.write_header().expect("png header");
-    writer.write_image_data(pixels).expect("png data");
-    writer.finish().expect("png finish");
 }
 
 /// GTK live viewer: reconnects a session, fetches, renders, and refreshes

@@ -1,0 +1,25 @@
+[package]
+name = "ss13-core"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+description = "The client without its windows: what the world looks and sounds like, and what pages and the mouse mean to the server."
+
+[dependencies]
+ab_glyph_rasterizer = "0.1"
+byond-icons = { path = "../byond-icons" }
+byond-map.workspace = true
+byond-dm.workspace = true
+byond-protocol.workspace = true
+byond-skin.workspace = true
+ss13-draw = { path = "../ss13-draw" }
+png.workspace = true
+rustc-hash = "1.1"
+ttf-parser = "0.25"
+
+# For Android, which has neither libsndfile nor libopenmpt; elsewhere only for its test.
+[target.'cfg(target_os = "android")'.dependencies]
+symphonia = { version = "0.5", default-features = false, features = ["ogg", "vorbis", "mp3", "wav", "pcm"] }
+
+[dev-dependencies]
+symphonia = { version = "0.5", default-features = false, features = ["ogg", "vorbis", "mp3", "wav", "pcm"] }

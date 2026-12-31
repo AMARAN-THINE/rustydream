@@ -1,0 +1,16 @@
+[package]
+name = "ss13-android"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+description = "The client on a phone: this part is loaded by the app in java/."
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+byond-protocol.workspace = true
+byond-skin.workspace = true
+ss13-core = { path = "../ss13-core" }
+byond-icons = { path = "../byond-icons" }
+jni-sys = "0.3"

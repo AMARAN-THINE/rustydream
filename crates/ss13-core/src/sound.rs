@@ -23,9 +23,9 @@ use std::sync::mpsc::{channel, Receiver, Sender, TryRecvError};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-const RATE: u32 = 48000;
+pub(crate) const RATE: u32 = 48000;
 /// 10 ms, mixed at a time.
-const BLOCK: usize = RATE as usize / 100;
+pub(crate) const BLOCK: usize = RATE as usize / 100;
 /// Decoded sounds kept, in samples (2 bytes each).
 const KEEP: usize = 64 << 20;
 /// The longest sound decoded, in samples: 24 minutes of stereo.
@@ -154,10 +154,10 @@ fn run(msgs: Receiver<Msg>, out: Sender<Out>, mut sink: Box<dyn Sink>) {
 }
 
 /// A decoded sound, never empty.
-struct Pcm {
-    data: Vec<i16>,
-    channels: usize,
-    rate: f64,
+pub(crate) struct Pcm {
+    pub data: Vec<i16>,
+    pub channels: usize,
+    pub rate: f64,
 }
 
 impl Pcm {
@@ -539,24 +539,26 @@ extern "C" {
     fn dlsym(lib: *mut c_void, name: *const c_char) -> *mut c_void;
 }
 
-fn library(name: &CStr) -> Option<*mut c_void> {
+pub(crate) fn library(name: &CStr) -> Option<*mut c_void> {
     // SAFETY: a valid name; 2 is RTLD_NOW.
     Some(unsafe { dlopen(name.as_ptr(), 2) }).filter(|l| !l.is_null())
 }
 
 /// SAFETY: `F` must be the function's C type; the library is never closed.
-unsafe fn function<F: Copy>(lib: *mut c_void, name: &CStr) -> Option<F> {
+pub(crate) unsafe fn function<F: Copy>(lib: *mut c_void, name: &CStr) -> Option<F> {
     assert_eq!(size_of::<F>(), size_of::<*mut c_void>());
     let f = dlsym(lib, name.as_ptr());
     (!f.is_null()).then(|| std::mem::transmute_copy(&f))
 }
 
+#[cfg(not(target_os = "android"))]
 #[repr(C)]
 struct PaSpec {
     format: c_int,
     rate: u32,
     channels: u8,
 }
+#[cfg(not(target_os = "android"))]
 #[repr(C)]
 struct PaBuffer {
     max: u32,
@@ -565,16 +567,23 @@ struct PaBuffer {
     min_request: u32,
     fragment: u32,
 }
+#[cfg(not(target_os = "android"))]
 type PaNew = unsafe extern "C" fn(*const c_char, *const c_char, c_int, *const c_char, *const c_char, *const PaSpec, *const c_void, *const PaBuffer, *mut c_int) -> *mut c_void;
+#[cfg(not(target_os = "android"))]
 type PaWrite = unsafe extern "C" fn(*mut c_void, *const c_void, usize, *mut c_int) -> c_int;
 
+#[cfg(target_os = "android")]
+use crate::android_sound::Pulse;
+
 /// Stays on the sound thread.
+#[cfg(not(target_os = "android"))]
 struct Pulse {
     stream: *mut c_void,
     write: PaWrite,
     free: unsafe extern "C" fn(*mut c_void),
 }
 
+#[cfg(not(target_os = "android"))]
 impl Pulse {
     fn open() -> Result<Pulse, String> {
         let lib = library(c"libpulse-simple.so.0").ok_or("no libpulse-simple.so.0")?;
@@ -600,6 +609,7 @@ impl Pulse {
     }
 }
 
+#[cfg(not(target_os = "android"))]
 impl Drop for Pulse {
     fn drop(&mut self) {
         // SAFETY: open until now.
@@ -684,6 +694,10 @@ impl Decoders {
     }
 
     fn decode(&self, b: &[u8]) -> Option<Pcm> {
+        #[cfg(target_os = "android")]
+        if let Some(p) = crate::android_sound::decode(b, LONGEST).filter(|p| p.frames() > 0) {
+            return Some(p);
+        }
         self.sndfile(b).or_else(|| self.openmpt(b)).filter(|p| p.frames() > 0)
     }
 

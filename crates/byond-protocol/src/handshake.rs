@@ -275,6 +275,34 @@ use std::io::{Read as _, Write as _};
 use std::net::{SocketAddr, TcpStream};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
+/// A version wall: the server refusing the connection because the client's
+/// BYOND version is too old. Payload `[reason u16 LE][requiredVersion u32 LE]`,
+/// reason 4 or 5 — fugue's `dec_s2c_0000_session_end.cpp` annotates 4/5 as
+/// "Version %u is required", and the capture below confirms it. Returns
+/// `(reason, requiredVersion)` for a 4/5 payload at least 6 bytes long; `None`
+/// for any other reason or a body too short to carry the version (never guessed).
+///
+/// Captured 2026-12-31 against DreamDaemon 516.1694 (`byond-protocol --example
+/// verwall`). The requiredVersion is the WORLD's minimum BYOND version, not a
+/// constant of the binary: re/walkworld (diff.dmb) answers a hello < 514 with
+/// key0-ciphered plaintext `05 00 02 02 00 00` (reason 5, required 514), while
+/// testworld (test.dmb) answers a hello < 490 with `05 00 ea 01 00 00`
+/// (reason 5, required 490 — exactly fugue's documented example, so that example
+/// is a real capture, not synthetic). In both worlds the lowest version that
+/// joins equals the requiredVersion. The same payload shape is what a
+/// mid-session s2c 0x00 SessionEnd carries (PROTOCOL.md "Version wall").
+pub fn version_wall(plain: &[u8]) -> Option<(u16, u32)> {
+    if plain.len() < 6 {
+        return None;
+    }
+    let reason = u16::from_le_bytes([plain[0], plain[1]]);
+    if reason != 4 && reason != 5 {
+        return None;
+    }
+    let version = u32::from_le_bytes(plain[2..6].try_into().unwrap());
+    Some((reason, version))
+}
+
 /// Errors from the live handshake.
 #[derive(Debug)]
 pub enum ConnectError {
@@ -284,6 +312,10 @@ pub enum ConnectError {
     Handshake(HandshakeError),
     /// Server closed the connection during the handshake.
     Closed,
+    /// The server refused because the client's BYOND version is too old:
+    /// `[reason 4 or 5][requiredVersion]` (see [`version_wall`]). Captured
+    /// 2026-12-31 against DD 516.1694.
+    VersionRequired { reason: u16, version: u32 },
 }
 
 impl std::fmt::Display for ConnectError {
@@ -293,6 +325,9 @@ impl std::fmt::Display for ConnectError {
             ConnectError::Io(e) => write!(f, "io: {e}"),
             ConnectError::Handshake(e) => write!(f, "handshake: {e:?}"),
             ConnectError::Closed => write!(f, "connection closed during handshake"),
+            ConnectError::VersionRequired { reason, version } => {
+                write!(f, "server requires BYOND version {version} (reason {reason})")
+            }
         }
     }
 }
@@ -477,10 +512,23 @@ impl ByondSession {
         }
         let mut wire = vec![0u8; len];
         stream.read_exact(&mut wire).map_err(closed_or_err)?;
+        let k0 = key0(t);
         if r_type != 1 {
+            // A type-0 reply in place of the type-1 handshake response is a
+            // rejection. It may be a version wall (PROTOCOL.md "Version wall"):
+            // `[reason 4/5 u16][requiredVersion u32]`, ciphered with key0. Name
+            // the required version rather than reporting a generic close.
+            // Captured 2026-12-31: DD 516.1694 answered a hello declaring
+            // version < 514 with `05 00 02 02 00 00` (reason 5, version 514).
+            if r_type == 0 {
+                if let Some(plain) = cipher::decrypt(k0, &wire) {
+                    if let Some((reason, version)) = version_wall(&plain) {
+                        return Err(ConnectError::VersionRequired { reason, version });
+                    }
+                }
+            }
             return Err(ConnectError::Closed);
         }
-        let k0 = key0(t);
         let plain = cipher::decrypt(k0, &wire).ok_or(HandshakeError::DecryptFailed)?;
         let (key, server_version, _sa, _sb) = parse_response(&plain, k0)?;
 
@@ -619,6 +667,30 @@ mod tests {
         assert_eq!(f32::from_le_bytes(h[186..190].try_into().unwrap()), 1.0);
         // Ground truth from live probes: key0(0x11223344) == 0x12363548.
         assert_eq!(key0(0x1122_3344).0, 0x1236_3548);
+    }
+
+    #[test]
+    fn version_wall_parses_the_captured_rejection() {
+        // Captured 2026-12-31 against DD 516.1694 (tool `byond-protocol --example
+        // verwall`). The requiredVersion is the world's minimum BYOND version, not
+        // a constant of the binary, so two worlds give two captures:
+        // re/walkworld (diff.dmb) rejects a hello < 514 with `05 00 02 02 00 00`
+        // (reason 5, required 514; 513 rejected, 514 joins — the payload's own
+        // number proves the parse), and testworld (test.dmb) rejects a hello < 490
+        // with `05 00 ea 01 00 00` (reason 5, required 490; 489 rejected, 490
+        // joins). testworld's bytes are exactly fugue's documented example, so
+        // that example is a real capture, not synthetic.
+        assert_eq!(version_wall(&[0x05, 0x00, 0x02, 0x02, 0x00, 0x00]), Some((5, 514)), "walkworld capture");
+        assert_eq!(version_wall(&[0x05, 0x00, 0xea, 0x01, 0x00, 0x00]), Some((5, 490)), "testworld capture (= fugue's example)");
+        // Reason 4 is the same shape (fugue annotates 4/5 together) but is NOT
+        // observed live — a synthetic parser case. (The 490 value itself is
+        // observed, from testworld, but with reason 5, above.)
+        assert_eq!(version_wall(&[0x04, 0x00, 0xea, 0x01, 0x00, 0x00]), Some((4, 490)));
+        // Not a version wall: other reasons, or too short for the u32.
+        assert_eq!(version_wall(&[0x01, 0x00, 0x00, 0x00, 0x00, 0x00]), None, "reason 1 is a kick");
+        assert_eq!(version_wall(&[0x06, 0x00, 0x00, 0x00, 0x00, 0x00]), None, "reason 6 is a reset");
+        assert_eq!(version_wall(&[0x05, 0x00]), None, "reason 5 but no version carried");
+        assert_eq!(version_wall(&[]), None);
     }
 
     #[test]

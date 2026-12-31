@@ -1,0 +1,12 @@
+name: Protocol finding
+description: Something docs/PROTOCOL.md does not know, or has wrong
+labels: [protocol]
+body:
+  - type: textarea
+    id: what
+    attributes: {label: What you found}
+    validations: {required: true}
+  - type: textarea
+    id: how
+    attributes: {label: How you know, description: "The bytes, and the world or action that caused them. No BYOND code, please."}
+    validations: {required: true}

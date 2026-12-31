@@ -1,28 +1,45 @@
-# ss13-client
+# RustyDream
 
-A free client for Space Station 13, written from scratch in Rust and GTK4. It speaks the network protocol of BYOND 516, so it joins the
-servers there are: no change to the server, no BYOND software and no Windows on your side.
+[![CI](https://github.com/AMARAN-THINE/ss13-client/actions/workflows/ci.yml/badge.svg)](https://github.com/AMARAN-THINE/ss13-client/actions/workflows/ci.yml)
+[![Licence: MIT](https://img.shields.io/badge/licence-MIT-blue.svg)](LICENSE)
 
-It is not a new game and not a server. [Space Station 14](https://spacestation14.com) and [OpenDream](https://github.com/OpenDreamProject/OpenDream)
-are different projects with different aims; [Fugue](https://github.com/toomykins/fugue) and DMRun have the same aim as this one, and we learned much from them.
+A free, native client for **Space Station 13**, written from scratch in Rust. It speaks the network protocol of BYOND 516, so it joins
+existing servers as they are: nothing to change on the server, and no BYOND software, Windows or Wine on your side. For Linux, with an Android version on the way.
 
-**State: early, playable.** Rounds of Goonstation have been played on a private server, by two players at once, and on a public one.
+![A round of Goonstation on Linux](docs/images/desktop.webp)
 
-| Works | Does not, or is not known |
-|---|---|
-| Map, light, shadows, animations, smooth walking | Vehicles: a small pod can be boarded, steered and its dashboard used; space flight, submarines and tanks are not tried |
-| Chat, status panel, tgui windows that can be moved, the PDA, prompts, the game's menu | Windows with a GRID control |
-| Clicking, dragging, hover, a list of what is on a tile | Codebases other than Goonstation |
-| Sound and music | Some display settings of the game's menu (icon size, stretching, fullscreen), and taking screenshots |
-| Signing in with a BYOND account, and playing on a public Goonstation server (one server, one evening so far) | Other public servers and other games: not tried |
-| Drawing by the graphics chip (Vulkan, OpenGL) or the processor | Anything but Linux |
+> [!WARNING]
+> **Do not use this on Goonstation's servers for now.** [Their rules](https://wiki.ss13.co/Rules) forbid modified clients. We have asked whether this one is
+> allowed; until they answer, don't use it there. Elsewhere too: read the server's rules and ask its admins before you join with an unofficial client.
 
-## Build
+**Status: early, playable.** Whole rounds of Goonstation have been played with it on a private server, by two players at once, and on a public one.
 
-Rust 1.87 or later, GTK 4.14 or later and WebKitGTK 6.0. For sound also libsndfile, libopenmpt and libpulse-simple (PipeWire has one); without them it is silent.
+## What works
+
+- **The world**: map, lighting, shadows, line of sight, filters, animations and smooth walking, drawn with Vulkan, OpenGL or the processor alone
+- **The interface**: chat, status panel, the game's menu, tgui windows, the PDA, prompts and the server's own keyboard layouts
+- **Playing**: clicking, dragging, hovering, a list of everything on a tile, inventory, vehicles
+- **Sound**: effects, music and reverb
+- **Accounts**: as a guest, or signed in with a BYOND account
+- **Speed**: a picture takes about 2 ms on a mid-range graphics card (RX 6650 XT, median over a round)
+
+### Not yet
+
+- Codebases other than Goonstation
+- Windows with a GRID control, and some of the game's display settings (icon size, stretching, fullscreen)
+- Weapons and cargo of vehicles are not tried
+- Windows and macOS
+
+## Build and run
+
+Needs Rust 1.87, GTK 4.14 and WebKitGTK 6.0, or later. Sound needs libsndfile, libopenmpt and libpulse-simple (PipeWire has one) when it runs; without them it is silent.
 
 ```sh
-# Arch: pacman -S gtk4 webkitgtk-6.0 libsndfile libopenmpt libpulse
+# Arch Linux
+sudo pacman -S gtk4 webkitgtk-6.0 libsndfile libopenmpt libpulse
+# Ubuntu 24.04
+sudo apt install libgtk-4-dev libwebkitgtk-6.0-dev libsndfile1 libopenmpt0t64 libpulse0
+
 cargo build --release                 # --profile small for old laptops
 target/release/ss13-client --play HOST:PORT
 ```
@@ -31,36 +48,62 @@ You join as a guest, like BYOND's own client without an account. `--sign-in` ask
 `~/.local/share/ss13-client/account`, which only you can read; `--sign-out` removes it. **BYOND's sign-in is not encrypted**, in any client:
 use a password that you use nowhere else.
 
-**Do not use this on Goonstation's servers for now.** [Their rules](https://wiki.ss13.co/Rules) forbid modified clients. We've asked whether this one is allowed; until they answer, don't use it there.
+## Android
 
-Elsewhere too: read the server's rules and ask its admins before you join with an unofficial client. This one does not pretend to be BYOND's: servers see 613 in the client's computer number (`identity.rs`).
+![The same game in the Android app](docs/images/android.webp)
 
-## Where things are
+The same core with a screen made for touch: a stick to walk, buttons for the usual keys, tap to click, a long press for everything on a tile.
+Android 11 or later. **It is new**: it has played on our own server in Android's emulator; real phones are next.
 
-| | |
+```sh
+rustup target add aarch64-linux-android
+crates/ss13-android/build.sh          # needs the Android SDK (platform 34, build-tools 34.0.0), its NDK and a JDK
+adb install target/android/rustydream.apk
+```
+
+It joins as a guest only, and has no tracker music.
+
+## How it is put together
+
+```mermaid
+flowchart LR
+  server([Game server]) <-- "encrypted TCP" --> protocol[byond-protocol]
+  protocol --> core[ss13-core<br/>picture, light, sound]
+  skin[byond-skin<br/>interface files] --> gtk & android
+  icons[byond-icons<br/>.dmi] --> core
+  core --> draw[ss13-draw<br/>graphics chip] --> gtk[ss13-client<br/>Linux, GTK4]
+  core --> gtk & android[ss13-android<br/>Android]
+```
+
+| Crate | |
 |---|---|
-| `crates/byond-protocol` | the connection, the messages, accounts, the state of the world; no window |
-| `crates/byond-icons`, `byond-map`, `byond-skin`, `byond-dm` | .dmi, .dmm, .dmf and DM source |
-| `crates/ss13-draw` | drawing by the graphics chip |
-| `crates/ss13-client` | the window |
-| `docs/PROTOCOL.md` | what we know of the protocol, and how we know it; a lab notebook, corrected as it goes |
-| `testworlds` | small worlds that the live tests run |
+| `byond-protocol` | the connection, the messages, accounts and the state of the world; no window |
+| `byond-icons`, `byond-skin`, `byond-map`, `byond-dm` | readers for .dmi, .dmf, .dmm and DM source |
+| `ss13-core` | what every client shares: the picture, light, sight, text on the map, sound |
+| `ss13-draw` | drawing by the graphics chip |
+| `ss13-client` | the window on Linux |
+| `ss13-android` | the Android app |
 
-## Tests
+**[docs/PROTOCOL.md](docs/PROTOCOL.md) is what we know of BYOND's protocol, and how we know it**: a lab notebook, corrected as it goes.
+If you write a tool, a server or another client, start there. `testworlds` has the small worlds that the live tests run.
 
-`cargo test --release` needs nothing. The tests called `live_*` start BYOND's own server from `~/ss13re/byond-linux` with a world from `~/ss13re/testworld` or
-`~/ss13re/rscworld`, and pass without testing anything if those are missing. Do not test against other people's servers.
+## Contributing
 
-Useful: `SS13_TIMES=1` (what takes how long), `SS13_RECORD=FILE` (write the session down; `--live replay FILE` draws it again), `SS13_DRAW=vulkan|gl|cpu`,
-`SS13_SOUND=file:/dev/null`. **A recording holds everything you saw and said**: look at it before you attach it to an issue.
+Bug reports, protocol findings and patches are welcome: see [CONTRIBUTING.md](CONTRIBUTING.md).
+
+## Related projects
+
+[Fugue](https://github.com/toomykins/fugue) and DMRun have the same aim as this one, and we learned much from Fugue.
+[OpenDream](https://github.com/OpenDreamProject/OpenDream) reimplements the whole engine, server included; [Space Station 14](https://spacestation14.com) is a new game.
 
 ## How it was made
 
 Largely by AI models (Claude and a local Qwen), directed and played by a human. Facts about the protocol come from watching our own servers, from
-reading BYOND's programs, and from Fugue's published notes. There is no BYOND code and no game content in here.
-
-BYOND is a trademark of BYOND Software; this project is not theirs and not endorsed by them. Nor is it a project of Goonstation.
+reading BYOND's programs, and from Fugue's published notes.
 
 ## Licence
 
-MIT, see `LICENSE`. What comes from others is in `THIRD-PARTY.md`.
+MIT, see [LICENSE](LICENSE). What comes from others is in [THIRD-PARTY.md](THIRD-PARTY.md). There is no BYOND code and no game content in the source; the
+pictures above show [Goonstation](https://github.com/goonstation/goonstation)'s art and are [CC BY-NC-SA 3.0 US](https://creativecommons.org/licenses/by-nc-sa/3.0/us/).
+
+BYOND is a trademark of BYOND Software. This project is neither theirs nor Goonstation's, and not endorsed by either.

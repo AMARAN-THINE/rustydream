@@ -1,0 +1,18 @@
+name: Something is wrong
+description: It looks, sounds or behaves differently from BYOND's client
+labels: [bug]
+body:
+  - type: textarea
+    id: what
+    attributes: {label: What happens, and what should happen, description: "A picture helps. Please do not post passwords, account files or recordings you have not looked at."}
+    validations: {required: true}
+  - type: input
+    id: where
+    attributes: {label: Server and codebase, placeholder: my own server, Goonstation}
+    validations: {required: true}
+  - type: input
+    id: system
+    attributes: {label: System, placeholder: "Arch Linux, KDE on Wayland, RX 6650 XT; or: Android 14, Pixel 6"}
+  - type: textarea
+    id: log
+    attributes: {label: What the client printed, render: text}

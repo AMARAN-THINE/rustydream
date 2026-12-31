@@ -162,6 +162,11 @@ impl MapView {
         self.queue_draw();
     }
 
+    /// The picture as it is shown.
+    pub fn picture(&self) -> Option<gdk::Texture> {
+        self.imp().texture.borrow().clone()
+    }
+
     /// Can the window use pictures that lie in the memory of the chip?
     pub fn takes_shared(&self) -> bool {
         self.display().dmabuf_formats().contains(RGBA, LINEAR)

@@ -431,6 +431,11 @@ impl VerbDef {
         let known = out.len();
         let mut rest = line.trim_start();
         for (i, spec) in self.args.iter().enumerate().skip(known) {
+            // `arg as text|null` may be left out: nothing is asked then (`.xscreenshot`, client.dm:1095).
+            if rest.is_empty() && spec.mask & accepts::NULL != 0 {
+                out.push(Arg::Null);
+                continue;
+            }
             if rest.is_empty() {
                 return Err(CommandError::MissingArg(i));
             }
@@ -605,6 +610,10 @@ mod tests {
         assert_eq!(def(SETNUM).parse_args("2.5 \"x\"").unwrap(), vec![Arg::Num(2.5), t("x")]);
         assert_eq!(def(SETNUM).parse_args("abc \"x\""), Err(CommandError::BadArg(0)));
         assert_eq!(def(SETNUM).parse_args("2.5"), Err(CommandError::MissingArg(1)));
+        // `.xscreenshot` as Goonstation announces it.
+        let shot = VerbDef::parse_as(b"\x1cL\x08\0.xscreenshot\0\0\0\xff\0\x05\x01\x84\0\0\0}\x01", true).unwrap();
+        assert_eq!(shot.parse_args(""), Ok(vec![Arg::Null]));
+        assert_eq!(shot.parse_args("auto"), Ok(vec![Arg::Text(b"auto".to_vec())]));
         assert_eq!(def(SAY).parse_args("a b"), Err(CommandError::ExtraInput("b".into())));
         assert_eq!(def(V_MOB).parse_args("bob"), Err(CommandError::BadArg(0)));
         assert!(def(V_CAT).matches("V-Cat") && def(V_CAT).matches("v cat") && !def(V_CAT).matches("vcat"));
