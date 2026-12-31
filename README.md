@@ -53,7 +53,7 @@ use a password that you use nowhere else.
 ![The same game in the Android app](docs/images/android.webp)
 
 The same core with a screen made for touch: a stick to walk, buttons for the usual keys, tap to click, a long press for everything on a tile.
-Android 11 or later. **It is new**: it has played on our own server in Android's emulator; real phones are next.
+Android 11 or later. **It is new**: it plays on a Pixel 6 at about 55 pictures a second, and has been on no other phone yet.
 
 ```sh
 rustup target add aarch64-linux-android

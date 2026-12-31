@@ -12,5 +12,6 @@ crate-type = ["cdylib", "rlib"]
 byond-protocol.workspace = true
 byond-skin.workspace = true
 ss13-core = { path = "../ss13-core" }
+ss13-draw = { path = "../ss13-draw" }
 byond-icons = { path = "../byond-icons" }
 jni-sys = "0.3"

@@ -9,7 +9,7 @@ O=../../target/android; rm -rf $O/apk $O/classes $O/gen; mkdir -p $O/apk $O/clas
 for abi in ${@:-arm64-v8a}; do
   case $abi in arm64-v8a) t=aarch64-linux-android;; x86_64) t=x86_64-linux-android;; *) echo "unknown: $abi"; exit 2;; esac
   u=${t//-/_}; export CARGO_TARGET_$(echo $u | tr a-z A-Z)_LINKER=$B/${t}30-clang CC_$u=$B/${t}30-clang AR_$u=$B/llvm-ar
-  RUSTFLAGS="-C link-arg=-Wl,-z,max-page-size=16384" cargo build --locked --release --target $t -p ss13-android
+  RUSTFLAGS="-C link-arg=-Wl,-z,max-page-size=16384" cargo build ${CARGO_FLAGS:---locked} --release --target $t -p ss13-android
   mkdir -p $O/apk/lib/$abi; $B/llvm-strip -o $O/apk/lib/$abi/libss13_android.so ../../target/$t/release/libss13_android.so
 done
 cp ../ss13-client/src/browser.js $O/assets/; [ -d "$FONTS" ] && cp "$FONTS"/*.{ttf,fon} $O/assets/fonts/ 2>/dev/null || true

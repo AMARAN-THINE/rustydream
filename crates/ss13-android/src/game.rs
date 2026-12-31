@@ -12,6 +12,7 @@ use byond_skin::skin::Effect;
 use ss13_core::link::{self, Pinger};
 use ss13_core::live::{self, render_live, LiveModel, Motion};
 use ss13_core::{mouse, web};
+use ss13_draw::Done;
 use std::collections::HashMap;
 use std::path::Path;
 use std::sync::mpsc::{Receiver, Sender};
@@ -94,6 +95,7 @@ pub fn play(dir: &Path, target: &str, rx: &Receiver<In>, ui: &Ui) -> End {
     };
     let model = LiveModel::new();
     eprintln!("drawn by {}", model.use_gpu());
+    model.later.set(true);
     let mut g = Game { gs, model, pages: Pages::new(), ui, keys: Keys::default(), prompts: HashMap::new(), unnamed: vec![], chosen: vec![], menu: vec![], menu_at: None, keys_set: false, lobby: vec![], talk: None, end: None, dirty: true };
     g.gs.store = byond_protocol::store::Store::open(dir.join("files")).ok();
     g.run(rx)
@@ -109,7 +111,7 @@ impl Game<'_> {
         let mut ping = Pinger::new();
         let mut events = self.gs.post_ready_handshake(300);
         let (mut looked, mut drawn, mut told) = (Instant::now(), Instant::now(), String::new());
-        let (mut shape, mut count, mut spent, mut second) = ((0, 0), 0u32, Duration::ZERO, Instant::now());
+        let (mut shape, mut count, mut told_chip, mut spent, mut second) = ((0, 0), 0u32, 0u32, Duration::ZERO, Instant::now());
         loop {
             let mut came = false;
             for ev in std::mem::take(&mut events) {
@@ -179,25 +181,34 @@ impl Game<'_> {
             if let Some(end) = self.end.take() {
                 return end;
             }
-            if drawn.elapsed() >= PICTURE && screen::there() {
+            // The chip draws the next picture while the last is fetched: waiting for each took twice as long.
+            let mut put = |ui: &Ui, picture: &[u8], w: u32, h: u32| {
+                if w == 0 || picture.len() != (w * h * 4) as usize {
+                    return;
+                }
+                if shape != (w, h) {
+                    shape = (w, h);
+                    ui.show("map", &[w.to_string(), h.to_string()]);
+                }
+                screen::put(picture, w, h);
+                count += 1;
+            };
+            if let Some((Done::Pixels(picture), w, h)) = self.model.painted() {
+                put(self.ui, &picture, w, h);
+            }
+            if drawn.elapsed() >= PICTURE && screen::there() && !self.model.painting() {
                 let motion = self.model.motion();
                 if self.dirty || motion != Motion::Still {
                     drawn = Instant::now();
                     let (picture, w, h, _) = render_live(&self.model, 32);
-                    if w > 0 && picture.len() == (w * h * 4) as usize {
-                        if shape != (w, h) {
-                            shape = (w, h);
-                            self.ui.show("map", &[w.to_string(), h.to_string()]);
-                        }
-                        screen::put(&picture, w, h);
-                    }
+                    put(self.ui, &picture, w, h);
                     self.dirty = false;
-                    (count, spent) = (count + 1, spent + drawn.elapsed());
+                    (told_chip, spent) = (told_chip + 1, spent + drawn.elapsed());
                 }
             }
             if second.elapsed() > Duration::from_secs(10) {
-                eprintln!("{count} pictures in 10 s, {:.1} ms each, at {:?}", spent.as_secs_f64() * 1e3 / count.max(1) as f64, self.model.center());
-                (count, spent, second) = (0, Duration::ZERO, Instant::now());
+                eprintln!("{count} pictures in 10 s, {:.1} ms to tell the chip, at {:?}", spent.as_secs_f64() * 1e3 / told_chip.max(1) as f64, self.model.center());
+                (count, told_chip, spent, second) = (0, 0u32, Duration::ZERO, Instant::now());
             }
             events = self.gs.poll();
             if events.is_empty() {

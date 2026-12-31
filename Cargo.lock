@@ -1296,6 +1296,7 @@ dependencies = [
  "byond-skin",
  "jni-sys 0.3.1",
  "ss13-core",
+ "ss13-draw",
 ]
 
 [[package]]
