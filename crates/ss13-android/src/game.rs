@@ -3,7 +3,8 @@
 use crate::pages::{Out, Pages, Reply};
 use crate::screen;
 use byond_protocol::command::{self, accepts, Ref, VerbDef};
-use byond_protocol::driver::{Event, GameSession};
+use byond_protocol::driver::{DriverError, Event, GameSession};
+use byond_protocol::handshake::ConnectError;
 use byond_protocol::identity::Identity;
 use byond_protocol::ui::{self, Frame, Prompt, Value, ACCEPTS_PASSWORD};
 use byond_skin::command::ClientCommand;
@@ -79,6 +80,7 @@ pub fn play(dir: &Path, target: &str, rx: &Receiver<In>, ui: &Ui) -> End {
         for a in &addresses {
             match GameSession::connect_as(*a, b"", &who).and_then(|mut gs| gs.ready().map(|_| gs)) {
                 Ok(gs) => break 'joined gs,
+                Err(DriverError::Connect(e @ ConnectError::Barred)) => return End::NoServer(e.to_string()),
                 Err(e) => why = e.to_string(),
             }
         }

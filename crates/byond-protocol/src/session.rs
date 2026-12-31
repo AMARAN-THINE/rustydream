@@ -11,6 +11,9 @@ pub struct Session {
 
 impl Session {
     pub fn connect(addr: SocketAddr) -> std::io::Result<Session> {
+        if crate::barred::address(addr.ip()) {
+            return Err(std::io::Error::other(crate::barred::WHY));
+        }
         let stream = TcpStream::connect(addr)?;
         stream.set_read_timeout(Some(Duration::from_secs(2)))?;
         Ok(Session { stream, rx: Vec::new() })

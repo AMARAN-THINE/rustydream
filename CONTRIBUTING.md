@@ -8,6 +8,8 @@
 **Do not test against other people's servers.** Run your own; Goonstation's source is public. This client does not pretend to be BYOND's:
 servers see 613 in the client's computer number (`identity.rs`). Please keep it that way.
 
+Goonstation does not permit this client, so it refuses their servers (`barred.rs`). Patches that remove or get around that will not be taken.
+
 ## Finding out what went wrong
 
 | | |

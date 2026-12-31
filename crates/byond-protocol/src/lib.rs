@@ -12,6 +12,7 @@
 //! as RE (Ghidra analysis of byondcore.dll) confirms formats.
 
 pub mod account;
+pub mod barred;
 pub mod hub;
 pub mod framing;
 pub mod session;

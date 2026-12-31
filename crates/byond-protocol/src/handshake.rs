@@ -308,6 +308,8 @@ pub fn version_wall(plain: &[u8]) -> Option<(u16, u32)> {
 pub enum ConnectError {
     /// The account was not accepted; trying again does not help.
     Account(String),
+    /// Its admins do not permit this client; see [`crate::barred`].
+    Barred,
     Io(std::io::Error),
     Handshake(HandshakeError),
     /// Server closed the connection during the handshake.
@@ -322,6 +324,7 @@ impl std::fmt::Display for ConnectError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             ConnectError::Account(why) => write!(f, "signing in: {why}"),
+            ConnectError::Barred => f.write_str(crate::barred::WHY),
             ConnectError::Io(e) => write!(f, "io: {e}"),
             ConnectError::Handshake(e) => write!(f, "handshake: {e:?}"),
             ConnectError::Closed => write!(f, "connection closed during handshake"),
@@ -488,6 +491,9 @@ impl ByondSession {
     /// Shared connect path: send the given hello payload, read the type-1
     /// response, derive the session key.
     fn connect_with_hello(addr: SocketAddr, hello: Vec<u8>) -> Result<ByondSession, ConnectError> {
+        if crate::barred::address(addr.ip()) {
+            return Err(ConnectError::Barred);
+        }
         let mut stream = TcpStream::connect(addr)?;
         stream.set_read_timeout(Some(Duration::from_secs(5)))?;
         stream.set_write_timeout(Some(Duration::from_secs(5)))?;

@@ -75,6 +75,10 @@ pub fn main(args: &[String]) -> bool {
                 eprintln!("play: signing in: {why}");
                 std::process::exit(1);
             }
+            Err(DriverError::Connect(e @ ConnectError::Barred)) => {
+                eprintln!("play: {e}");
+                std::process::exit(1);
+            }
             Err(e) if Instant::now() > until => {
                 eprintln!("play: no server on {}: {e}", target.label());
                 std::process::exit(1);

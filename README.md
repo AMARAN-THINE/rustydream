@@ -4,15 +4,18 @@
 [![Licence: MIT](https://img.shields.io/badge/licence-MIT-blue.svg)](LICENSE)
 
 A free, native client for **Space Station 13**, written from scratch in Rust. It speaks the network protocol of BYOND 516, so it joins
-existing servers as they are: nothing to change on the server, and no BYOND software, Windows or Wine on your side. For Linux, with an Android version on the way.
+existing servers as they are: nothing to change on the server, and no BYOND software, Windows or Wine on your side. For Linux and Android.
 
 ![A round of Goonstation on Linux](docs/images/desktop.webp)
 
 > [!WARNING]
-> **Do not use this on Goonstation's servers for now.** [Their rules](https://wiki.ss13.co/Rules) forbid modified clients. We have asked whether this one is
-> allowed; until they answer, don't use it there. Elsewhere too: read the server's rules and ask its admins before you join with an unofficial client.
+> **Goonstation does not permit this client on its servers.** [Their rules](https://wiki.ss13.co/Rules) forbid modified clients, and their admins have confirmed that this
+> one counts (31 December 2026). RustyDream therefore refuses to connect there; please use BYOND's own client. A Goonstation you run yourself works.
+> Elsewhere, read the server's rules and ask its admins before you join with an unofficial client.
 
-**Status: early, playable.** Whole rounds of Goonstation have been played with it on a private server, by two players at once, and on a public one.
+**Status: playable, and not actively developed** since 31 December 2026. It works as described here; don't count on updates. Forks are welcome, and so are questions about the protocol notes.
+
+Whole rounds of Goonstation have been played with it on a private server, by two players at once, and on a public one.
 
 ## What works
 
@@ -89,7 +92,7 @@ If you write a tool, a server or another client, start there. `testworlds` has t
 
 ## Contributing
 
-Bug reports, protocol findings and patches are welcome: see [CONTRIBUTING.md](CONTRIBUTING.md).
+Protocol findings and patches are welcome, though an answer may take a while: see [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## Related projects
 

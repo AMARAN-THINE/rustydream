@@ -42,6 +42,7 @@ impl Target {
     pub fn resolve(&self) -> Result<Vec<SocketAddr>, String> {
         match self {
             Target::Here(port) => Ok(vec!(([127, 0, 0, 1], *port).into())),
+            Target::There { host, .. } if byond_protocol::barred::name(host) => Err(byond_protocol::barred::WHY.into()),
             Target::There { host, port } => {
                 let addrs: Vec<SocketAddr> = (host.as_str(), *port)
                     .to_socket_addrs()
