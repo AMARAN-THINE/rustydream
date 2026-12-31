@@ -31,7 +31,9 @@ You join as a guest, like BYOND's own client without an account. `--sign-in` ask
 `~/.local/share/ss13-client/account`, which only you can read; `--sign-out` removes it. **BYOND's sign-in is not encrypted**, in any client:
 use a password that you use nowhere else.
 
-Please ask a server's admins before you join with an unofficial client. This one does not pretend to be BYOND's: servers see 613 in the client's computer number (`identity.rs`).
+**Do not use this on Goonstation's servers for now.** [Their rules](https://wiki.ss13.co/Rules) forbid modified clients. We've asked whether this one is allowed; until they answer, don't use it there.
+
+Elsewhere too: read the server's rules and ask its admins before you join with an unofficial client. This one does not pretend to be BYOND's: servers see 613 in the client's computer number (`identity.rs`).
 
 ## Where things are
 
